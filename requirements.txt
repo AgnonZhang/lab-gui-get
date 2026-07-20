@@ -1,0 +1,13 @@
+pynput
+pyautogui
+openadapt-capture
+fastapi
+uvicorn
+Pillow
+screeninfo
+wmi
+psutil
+pyinstaller
+PyQt6
+PyQt6-sip
+matplotlib

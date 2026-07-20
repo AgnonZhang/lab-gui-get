@@ -1,0 +1,12 @@
+# Node / Vite
+node_modules/
+dist/
+
+# Tauri / Rust build artifacts
+target/
+gen/
+
+# Logs and local env
+*.log
+.env
+.env.*

@@ -1,0 +1,6 @@
+[build]
+jobs = 2
+rustflags = ["-C", "debuginfo=0"]
+
+[env]
+CARGO_INCREMENTAL = "1"

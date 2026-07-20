@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DuckTrack Web</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111827;
+      --card: #1f2937;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --accent: #10b981;
+      --accent-2: #38bdf8;
+      --danger: #f87171;
+      font-family: "Inter", system-ui, -apple-system, sans-serif;
+    }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at 20% 20%, rgba(56,189,248,0.06), transparent 35%),
+                  radial-gradient(circle at 80% 0%, rgba(16,185,129,0.08), transparent 30%),
+                  var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .shell {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 28px 18px 48px;
+      display: grid;
+      gap: 16px;
+    }
+    h1 { margin: 0 0 8px; letter-spacing: -0.03em; }
+    p { margin: 0 0 12px; color: var(--muted); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+    .card {
+      background: linear-gradient(145deg, rgba(31,41,55,0.95), rgba(17,24,39,0.92));
+      border: 1px solid rgba(148,163,184,0.15);
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 18px 38px rgba(0,0,0,0.25);
+    }
+    button {
+      background: var(--accent);
+      color: #0b1529;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.05s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+      box-shadow: 0 8px 20px rgba(16,185,129,0.35);
+    }
+    button.secondary { background: var(--card); color: var(--text); box-shadow: none; border: 1px solid rgba(148,163,184,0.2); }
+    button:hover { transform: translateY(-1px); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .list { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+    .list li {
+      background: var(--card);
+      border: 1px solid rgba(148,163,184,0.15);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 14px;
+    }
+    .tag { color: var(--muted); font-size: 12px; }
+    .status { color: var(--accent-2); font-weight: 600; }
+    textarea {
+      width: 100%; min-height: 140px;
+      background: var(--card); color: var(--text);
+      border: 1px solid rgba(148,163,184,0.2);
+      border-radius: 10px; padding: 10px 12px;
+      font-family: monospace;
+    }
+    code { color: var(--accent-2); }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div>
+      <h1>DuckTrack Web</h1>
+      <p>纯 Web 控制录制与标注：点击开始录制，结束后可在列表中加载轨迹。</p>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3>录制控制</h3>
+        <p id="status" class="status">Idle</p>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="startBtn">Start</button>
+          <button id="pauseBtn" class="secondary" disabled>Pause</button>
+          <button id="resumeBtn" class="secondary" disabled>Resume</button>
+          <button id="stopBtn" class="secondary" disabled>Stop</button>
+        </div>
+        <p class="tag" id="currentRec">当前录制：无</p>
+      </div>
+
+      <div class="card">
+        <h3>录制列表</h3>
+        <button id="refreshBtn" class="secondary" style="margin-bottom:10px;">刷新列表</button>
+        <ul id="recList" class="list"></ul>
+      </div>
+
+      <div class="card" style="grid-column: 1 / -1;">
+        <h3>轨迹预览 (JSON)</h3>
+        <p class="tag">选择录制后拉取 trajectory.json</p>
+        <textarea id="trajBox" readonly placeholder="还未加载轨迹"></textarea>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const statusEl = document.getElementById('status');
+    const currentRecEl = document.getElementById('currentRec');
+    const recListEl = document.getElementById('recList');
+    const trajBox = document.getElementById('trajBox');
+    const startBtn = document.getElementById('startBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const resumeBtn = document.getElementById('resumeBtn');
+    const refreshBtn = document.getElementById('refreshBtn');
+
+    let currentRecording = null;
+
+    const api = (path, opts={}) =>
+      fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts })
+        .then(r => {
+          if (!r.ok) throw new Error(`${r.status}: ${r.statusText}`);
+          return r.headers.get('content-type')?.includes('application/json') ? r.json() : r.text();
+        });
+
+    function setStatus(text) { statusEl.textContent = text; }
+    function setCurrent(name) {
+      currentRecording = name;
+      currentRecEl.textContent = `当前录制：${name || '无'}`;
+    }
+
+    async function loadRecordings() {
+      try {
+        const data = await api('/api/recordings');
+        recListEl.innerHTML = '';
+        (data.recordings || []).forEach(name => {
+          const li = document.createElement('li');
+          li.innerHTML = `<span>${name}</span><div style="display:flex;gap:6px;">
+            <button class="secondary" data-name="${name}">加载轨迹</button>
+          </div>`;
+          recListEl.appendChild(li);
+        });
+      } catch (e) {
+        setStatus(`列表加载失败: ${e.message}`);
+      }
+    }
+
+    async function loadTrajectory(name) {
+      try {
+        const txt = await api(`/api/recordings/${encodeURIComponent(name)}/trajectory`);
+        trajBox.value = typeof txt === 'string' ? txt : JSON.stringify(txt, null, 2);
+        setCurrent(name);
+      } catch (e) {
+        trajBox.value = `加载失败: ${e.message}`;
+      }
+    }
+
+    startBtn.onclick = async () => {
+      setStatus('Starting...');
+      startBtn.disabled = true; pauseBtn.disabled = false; stopBtn.disabled = false;
+      try {
+        const data = await api('/api/recordings/start', { method: 'POST' });
+        setCurrent(data.recording_path || '');
+        setStatus('Recording');
+      } catch (e) {
+        setStatus(`启动失败: ${e.message}`);
+        startBtn.disabled = false; pauseBtn.disabled = true; stopBtn.disabled = true;
+      }
+    };
+
+    stopBtn.onclick = async () => {
+      setStatus('Stopping...');
+      stopBtn.disabled = true; pauseBtn.disabled = true; resumeBtn.disabled = true;
+      try {
+        const data = await api('/api/recordings/stop', { method: 'POST' });
+        setStatus('Stopped');
+        if (data.recording_path) setCurrent(data.recording_path.split(/[\\\\/]/).pop());
+        await loadRecordings();
+        if (currentRecording) loadTrajectory(currentRecording);
+      } catch (e) {
+        setStatus(`停止失败: ${e.message}`);
+      } finally {
+        startBtn.disabled = false;
+      }
+    };
+
+    pauseBtn.onclick = async () => {
+      try { await api('/api/recordings/pause', { method: 'POST' }); setStatus('Paused'); pauseBtn.disabled = true; resumeBtn.disabled = false; }
+      catch (e) { setStatus(`暂停失败: ${e.message}`); }
+    };
+
+    resumeBtn.onclick = async () => {
+      try { await api('/api/recordings/resume', { method: 'POST' }); setStatus('Recording'); pauseBtn.disabled = false; resumeBtn.disabled = true; }
+      catch (e) { setStatus(`恢复失败: ${e.message}`); }
+    };
+
+    recListEl.addEventListener('click', (e) => {
+      if (e.target.tagName === 'BUTTON') {
+        const name = e.target.getAttribute('data-name');
+        if (name) loadTrajectory(name);
+      }
+    });
+
+    refreshBtn.onclick = loadRecordings;
+    loadRecordings();
+  </script>
+</body>
+</html>
